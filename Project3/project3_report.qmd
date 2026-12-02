@@ -1,0 +1,257 @@
+---
+title: "Customer Segmentation and Retention"
+subtitle: "A $1 million marketing plan for the Complete Journey retailer"
+lang: en
+format:
+  html:
+    theme: cosmo
+    toc: true
+    embed-resources: true
+execute:
+  echo: false
+  warning: false
+  message: false
+---
+
+```{r}
+#| label: setup
+#| include: false
+library(data.table)
+if (!file.exists("results/analysis.rds")) {
+  source("analysis.R")
+  run_analysis()
+}
+analysis <- readRDS("results/analysis.rds")
+checks <- analysis$checks
+
+count <- function(x) format(x, big.mark = ",", trim = TRUE, scientific = FALSE)
+pct <- function(x, digits = 1) paste0(formatC(100 * x, digits = digits, format = "f"), "%")
+money <- function(x) paste0("$", formatC(x, digits = 0, format = "f", big.mark = ","))
+show_table <- function(x, caption, digits = 3) knitr::kable(x, caption = caption, digits = digits)
+segment <- analysis$segments[order(-median_monetary)]
+stopifnot(nrow(segment) == 2L)
+segment[, name := c("Frequent high-spend shoppers", "Infrequent lower-spend shoppers")]
+segment_names <- setNames(segment$name, segment$cluster)
+selected <- analysis$selected_model
+selected_test <- analysis$test_metrics[model == selected]
+rfm_test <- analysis$test_metrics[model == "RFM"]
+budget <- c(800000, 200000)
+stopifnot(sum(budget) == 1000000)
+palette <- setNames(c("#087078", "#a34f1c"), segment$cluster)
+```
+
+## Executive summary
+
+Among **`r count(checks$households)` eligible households**, **`r pct(checks$return_rate)`** purchased again in the fourth quarter of 2017. The two-segment solution separates frequent high-spend shoppers, who account for **`r pct(segment$sales_share[1])`** of recorded sales, from infrequent lower-spend shoppers, who returned at a lower rate (**`r pct(segment$observed_return[2])`** versus **`r pct(segment$observed_return[1])`**).
+
+The training-selected logistic model reached **`r sprintf("%.3f", selected_test$roc_auc)` ROC-AUC** on `r count(analysis$test_n)` held-out households. The simpler recency, frequency, and monetary value (RFM) model achieved `r sprintf("%.3f", rfm_test$roc_auc)` and a lower Brier score on that same test set. The results offer little evidence that adding PCA or cluster membership improves retention predictions.
+
+Allocate **`r money(budget[1])`** to protect the highest-value relationships and **`r money(budget[2])`** to test low-cost reactivation. Treat these as spending limits. Fund a randomized pilot before authorizing rollout.
+
+## Marketing strategy and budget
+
+```{r}
+#| label: tbl-budget
+#| tbl-cap: Proposed allocation by segment
+budget_table <- data.frame(
+  Segment = c(segment$name, "Total"),
+  Households = count(c(segment$customers, sum(segment$customers))),
+  "Predicted return" = c(pct(segment$predicted_return),
+                         pct(weighted.mean(segment$predicted_return, segment$customers))),
+  "Historical sales" = money(c(segment$historical_sales, sum(segment$historical_sales))),
+  "Marketing action" = c("Loyalty recognition, early access, and relevant product recommendations",
+                         "Low-cost reminder, with a capped incentive tested separately", ""),
+  Allocation = money(c(budget, sum(budget))),
+  Share = pct(c(budget, sum(budget)) / sum(budget), 0),
+  Justification = c("Protect the relationships that generate most recorded sales. Use targeted outreach with limited discounts.",
+                    "There is more room to lift return rates. Lower historical spend caps what we can pay to win a purchase.", ""),
+  check.names = FALSE
+)
+knitr::kable(budget_table)
+```
+
+The allocation is unequal because the groups differ sharply in historical value and frequency. The group with the highest predicted return receives the larger budget to protect its sales base. Its already-high return rate makes broad discounts hard to justify, so the plan tests whether recognition and relevant recommendations increase spending or visits. The second group receives **20% of the budget** against **`r pct(segment$sales_share[2])` of historical sales** to test reactivation while limiting exposure. Historical sales measure retailer receipts in the observation window. Campaign margins, costs, and responsiveness would need to be measured before estimating ROI.
+
+**Pilot and rollout.** Start with a cap of 5% of each allocation (`r money(budget[1] * 0.05)` and `r money(budget[2] * 0.05)`). Set sample sizes using the minimum contribution lift that would justify the campaign. Within each segment, randomly assign eligible households to outreach or business-as-usual control for a 90-day test. In the lower-spend segment, add a separate incentive arm if the sample can support it. Compare **incremental retailer contribution per assigned household, net of outreach and incentive costs**, and report confidence intervals. Also track incremental purchase rate, visits, and opt-outs. Release rollout funds only where the pilot supports a positive net contribution at the expected cost and reachable volume. The $1 million is a company-level ceiling. The study panel's results help prioritize the tests but cannot establish rollout volume.
+
+## Data and household features
+
+The analysis uses the full [Complete Journey transaction history](https://bradleyboehmke.github.io/completejourney/reference/get_transactions.html), joined to product departments and household size from the R package. The full history gives each observed purchase a chance to count toward the return label. The package's bundled sample contains a subset of individual receipt lines.
+
+```{r}
+#| label: tbl-data-checks
+#| tbl-cap: Cohort and data quality checks
+knitr::kable(data.frame(
+  Check = c("Receipt lines in source", "Lines with zero or negative quantity excluded",
+            "Eligible purchase lines, Jan–Sep", "Eligible purchase lines, Oct–Dec",
+            "Distinct household baskets, Jan–Sep", "Households eligible on September 30",
+            "Households seen only in Oct–Dec", "Eligible households that returned",
+            "Observed household return rate", "Households matched to size information",
+            "Jan–Sep purchase lines without department"),
+  Result = c(count(checks$source_lines), count(checks$zero_quantity_lines),
+             count(checks$feature_lines), count(checks$outcome_lines),
+             count(checks$feature_baskets), count(checks$households),
+             count(checks$holdout_only_households), count(checks$retained_households),
+             pct(checks$return_rate),
+             pct(weighted.mean(segment$demographics_coverage, segment$customers)),
+             pct(checks$missing_department_lines / checks$feature_lines, 2))
+))
+```
+
+The target population contains households with at least one positive-quantity purchase from **January 1 to September 30, 2017**. A household is retained if it makes a positive-quantity purchase from **October 1 to December 31, 2017**. Dates use the source time zone, America/New_York. October–December activity supplies labels. All transaction-derived features use January–September purchases.
+
+- **Activity and value.** Recency is days since the last purchase as of September 30. Frequency is the number of distinct baskets within a household. Monetary value is the sum of recorded sales, and average basket value is monetary value divided by basket count.
+- **Product mix.** Count distinct products and known departments. Compute the share of sales attributed to the GROCERY department and the share of baskets with a manufacturer coupon or an associated retailer match. Unmatched departments are excluded from breadth and retained in total sales.
+- **Demographics.** Left-join household size, preserving the source label of `5+`. The two groups have sharply different coverage (`r pct(segment$demographics_coverage[1])` versus `r pct(segment$demographics_coverage[2])`), so household size stays in the prepared table for descriptive use and is excluded from clustering and prediction.
+
+## Principal components
+
+The training pipeline applies `log1p` to the six nonnegative behavioral measures (the three RFM features, average basket value, product diversity, and department count). It keeps the two shares on their original scale, then centers and standardizes all eight inputs for PCA. The first `r analysis$n_components` components meet the 80% cumulative-variance target and explain **`r pct(analysis$pca_variance$cumulative[analysis$n_components])`** of training variance.
+
+```{r}
+#| label: tbl-variance
+#| tbl-cap: Explained variance on the training households
+knitr::kable(analysis$pca_variance[, .(
+  Component = paste0("PC", component),
+  "Explained variance" = pct(explained),
+  "Cumulative variance" = pct(cumulative)
+)])
+```
+
+```{r}
+#| label: tbl-loadings
+#| tbl-cap: Loadings for the retained components
+loadings <- as.data.frame(analysis$pca_loadings[, seq_len(analysis$n_components), drop = FALSE])
+row.names(loadings) <- c("Recency", "Frequency", "Monetary value", "Average basket value",
+                       "Product diversity", "Department count", "Coupon basket share",
+                       "Grocery spend share")
+knitr::kable(loadings, digits = 3)
+```
+
+- **PC1 — shopping engagement and value.** Higher scores combine more spending, greater product and department breadth, and more visits. Recency loads negatively, so higher scores also tend to reflect a more recent purchase.
+- **PC2 — coupon use and basket size.** Coupon basket share and average basket value have the largest positive loadings. Frequency has a weaker negative loading.
+- **PC3 — grocery concentration.** The strongest positive loading is the grocery share of spending. Average basket value loads in the opposite direction.
+
+## K-means and segment profiles
+
+K-means uses the three retained training PCA scores. We compared `k = 2` through `6`, then screened for clusters containing at least 8% of the training cohort and median adjusted Rand index (ARI) of at least 0.85 across 12 repeated runs. An ARI of 1 indicates identical assignments up to label permutation. We selected the eligible solution with the highest average silhouette width and assigned held-out households to their nearest training centroid.
+
+```{r}
+#| label: tbl-clusters
+#| tbl-cap: Cluster diagnostics for training households
+knitr::kable(analysis$cluster_diagnostics[, .(
+  k, "Within-cluster SS" = within_ss, "Mean silhouette" = silhouette,
+  "Smallest cluster (n)" = smallest_cluster, "Smallest share" = pct(smallest_share),
+  "Median ARI" = median_ari, "Minimum ARI" = min_ari
+)], digits = 3)
+```
+
+The within-cluster sum of squares falls steadily as groups are added. The two-cluster solution has the highest silhouette width, and both groups are large enough to support distinct campaigns. At three clusters, the split adds a middle spending tier, but the average silhouette drops from `r sprintf("%.3f", analysis$cluster_diagnostics[k == 2, silhouette])` to `r sprintf("%.3f", analysis$cluster_diagnostics[k == 3, silhouette])`. At four clusters, a smaller group has larger baskets and uses coupons more often. That pattern could support a later test if the first pilot warrants finer targeting.
+
+```{r}
+#| label: fig-cluster-map
+#| fig-cap: Households projected onto the first two PCs. Assignments also use PC3.
+#| fig-alt: Two partly overlapping point clouds with their clearest separation along shopping engagement and value, the first principal component.
+#| fig-width: 8.2
+#| fig-height: 4.7
+points <- analysis$plot_scores
+par(mar = c(4.3, 4.4, 1.1, 1.0))
+plot(points$PC1, points$PC2, pch = 19, cex = 0.62,
+     col = grDevices::adjustcolor(palette[as.character(points$cluster)], alpha.f = 0.42),
+     xlab = "PC1 — shopping engagement and value", ylab = "PC2 — coupon use and basket size")
+legend("topleft", legend = segment$name, col = palette, pch = 19, bty = "n", cex = 0.85)
+```
+
+```{r}
+#| label: tbl-segment-profiles
+#| tbl-cap: Segment size, household medians, and observed returns in the eligible cohort
+knitr::kable(segment[, .(
+  Cluster = cluster, Segment = name, Households = count(customers), Share = pct(customer_share),
+  "Recency (days)" = median_recency, "Baskets" = median_frequency, "Spend" = money(median_monetary),
+  "Avg. basket" = money(median_basket), "Departments" = median_departments,
+  "Coupon basket share" = pct(median_coupon_share), "Observed return" = pct(observed_return)
+)])
+```
+
+```{r}
+#| label: tbl-segment-pca
+#| tbl-cap: Average component scores by segment
+knitr::kable(segment[, .(Cluster = cluster, Segment = name, PC1, PC2, PC3)], digits = 2)
+```
+
+The frequent high-spend shoppers made a median of **`r segment$median_frequency[1]` baskets** and bought from **`r segment$median_departments[1]` departments**. They also purchased closer to the cutoff and had higher basket values. Their positive mean PC1 supports marketing that makes repeat shopping more convenient and relevant. The infrequent lower-spend group made **`r segment$median_frequency[2]` baskets** at the median and was last seen **`r segment$median_recency[2]` days** before the cutoff. Lower PC1, narrower department breadth, and similar grocery share suggest a low-cost first step focused on bringing shoppers back. The campaign tests whether the proposed actions fit each group's needs.
+
+## Retention modeling
+
+We used an 80:20 stratified household split (`r count(analysis$train_n)` training, `r count(analysis$test_n)` test). Five-fold training cross-validation refit PCA, scaling, and k-means within each fold at the fixed segment count. Models without a cluster predictor do not use cluster assignments. The prevalence-only model provides a benchmark. We picked the lowest out-of-fold Brier score, with AUC as a tie-breaker. Brier score is the mean squared probability error, where lower is better. Cross-validation AUC is the average of the five within-fold AUCs.
+
+```{r}
+#| label: tbl-model-comparison
+#| tbl-cap: Cross-validation and held-out model performance
+comparison <- merge(analysis$cv_metrics, analysis$test_metrics, by = "model",
+                    suffixes = c("_cv", "_test"))
+setorder(comparison, brier_cv)
+knitr::kable(comparison[, .(
+  Model = model, "CV AUC" = roc_auc_cv, "CV Brier" = brier_cv,
+  "Test AUC" = roc_auc_test, "Test Brier" = brier_test
+)], digits = 5)
+```
+
+Adding PCA scores to RFM led to a small cross-validation gain, but its test AUC and Brier score were worse than RFM alone. Adding cluster membership gave nearly identical test performance to RFM alone. The budget table uses the model selected by cross-validation and averages probabilities scored out of fold for training households or from the training fit for test households. The head-to-head comparison gives little reason to prefer the more complex model in a future deployment.
+
+```{r}
+#| label: tbl-vif
+#| tbl-cap: Largest variance inflation factor (VIF) by fitted model
+knitr::kable(analysis$vif[, .SD[which.max(vif)], by = model][, .(
+  Model = model, Predictor = predictor, "Maximum VIF" = vif
+)], digits = 2)
+```
+
+The three PCA scores have VIFs of 1 in the PCA-only model. Combining them with RFM reintroduces substantial collinearity because PC1 includes the same behaviors. In the combined model, VIF is `r sprintf("%.1f", analysis$vif[model == selected & predictor == "PC1", vif])` for PC1 and `r sprintf("%.1f", analysis$vif[model == selected & predictor == "monetary", vif])` for monetary value. Individual coefficients in that model should be interpreted cautiously.
+
+### Classification and calibration
+
+We selected a **`r pct(analysis$threshold, 0)`** return-probability cutoff by maximizing sensitivity plus specificity minus one on out-of-fold training predictions. The cutoff is a diagnostic operating point. The budget uses continuous probabilities.
+
+```{r}
+#| label: tbl-confusion
+#| tbl-cap: Held-out confusion counts and rates at the tuned and default cutoffs
+knitr::kable(analysis$confusion[, .(
+  Cutoff = pct(threshold, 0), "True returns" = tp, "False returns" = fp,
+  "True non-returns" = tn, "Missed returns" = fn, Sensitivity = pct(sensitivity),
+  Specificity = pct(specificity), Precision = pct(precision), Accuracy = pct(accuracy)
+)])
+```
+
+The 50% cutoff calls almost every household a returner, reflecting the high base rate. The tuned cutoff improves detection of non-returners from `r pct(analysis$confusion$specificity[2])` to `r pct(analysis$confusion$specificity[1])` while reducing sensitivity from `r pct(analysis$confusion$sensitivity[2])` to `r pct(analysis$confusion$sensitivity[1])`. The lowest probability decile understates observed return, and the next two overstate it. Calibration differences in these 49-household bins should be treated as estimates with sampling uncertainty.
+
+```{r}
+#| label: fig-calibration
+#| fig-cap: Held-out calibration by predicted probability decile
+#| fig-alt: The first decile is above the perfect calibration line and the next two bins are below it. Higher-probability bins are closer to the line.
+#| fig-width: 6.3
+#| fig-height: 4.7
+cal <- analysis$calibration
+limits <- c(floor(10 * min(cal$predicted, cal$observed)) / 10, 1)
+par(mar = c(4.3, 4.4, 1.1, 1.0))
+plot(cal$predicted, cal$observed, xlim = limits, ylim = limits,
+     type = "n", xlab = "Mean predicted return", ylab = "Observed return rate")
+abline(0, 1, lty = 2, col = "#696969")
+points(cal$predicted, cal$observed, pch = 19, col = palette[1], cex = 1.15)
+```
+
+```{r}
+#| label: tbl-segment-performance
+#| tbl-cap: Held-out performance by segment at the tuned cutoff
+knitr::kable(analysis$segment_metrics[, .(
+  Segment = segment_names[as.character(cluster)], Households = customers,
+  "Non-returns" = customers - returns, Observed = pct(observed), Predicted = pct(predicted),
+  AUC = roc_auc, Brier = brier, Sensitivity = pct(sensitivity), Specificity = pct(specificity)
+)], digits = 3)
+```
+
+Within-segment AUCs are lower than the overall AUC, so some of the overall discrimination comes from separation between the two groups. The frequent high-spend test group has only `r analysis$segment_metrics[cluster == segment$cluster[1], customers - returns]` non-returners, so its specificity is imprecise. In the lower-spend group, a 91% cutoff misses many households that actually returned. A single cutoff is a poor basis for deciding which customers receive win-back offers.
+
+## Scope of the evidence
+
+The test split evaluates new households in the same year. A later customer cohort would be needed to test stability across seasons and years. Retention means another recorded retailer purchase in 90 days. It does not estimate response to a new campaign or establish long-term customer value. The experiment above is how the company would measure incremental effect and confirm whether each allocation can earn back its cost.
