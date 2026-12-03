@@ -1,0 +1,701 @@
+---
+title: "Final Exam Review"
+subtitle: "Tidyverse, statistics, and modeling workflow"
+author: "Math 167R"
+format:
+  html:
+    toc: true
+    code-fold: false
+execute:
+  eval: false
+  warning: false
+  message: false
+---
+
+# 1. Review Midterm
+
+The midterm material is also on the final exam. This is a short reminder of\
+the main ideas. Review the midterm lessons for the full explanations.
+
+## `for` loops
+
+A `for` loop repeats the same code once for each value in a sequence. Create an\
+empty result object first, then fill in one element per pass:
+
+```{r}
+sample_means <- numeric(1000)
+
+for (i in 1:1000) {
+  sample_means[i] <- mean(sample(population, size = 30))
+}
+```
+
+- `i` takes the values `1, 2, 3, ...` one at a time.
+- `numeric(1000)` reserves space for the results before the loop starts.
+- Use `result[i] <- ...` to store the value from pass `i`.
+- Loops are the basis for simulations, such as repeating a random sample many\
+  times to study a sampling distribution.
+
+## Functions
+
+A function packages code so it can be reused with different inputs:
+
+```{r}
+my_average <- function(x) {
+  sum(x) / length(x)
+}
+
+my_average(c(4, 7, 9))
+```
+
+- The name inside `function(...)` is the argument. Here `x` stands for whatever\
+  values you pass in.
+- The last value computed is returned. Use `return()` only when you need to\
+  exit early.
+- Variables created inside a function are not available outside it.
+
+A function can have more than one argument, and an argument can have a default\
+value that is used when you do not supply one:
+
+```{r}
+my_average <- function(x, digits = 2) {
+  round(sum(x) / length(x), digits)
+}
+
+my_average(c(4, 7, 10.5))
+my_average(c(4, 7, 10.5), digits = 0)
+```
+
+- `digits = 2` is a default. The first call does not set `digits`, so it rounds\
+  to 2 decimal places and returns 7.17.
+- The second call replaces the default, so it rounds to 0 decimal places and\
+  returns 7.
+- An argument without a default, such as `x`, must always be supplied.
+
+## Statistical distributions and the R prefixes
+
+For a named distribution, R puts a one-letter prefix in front of its name:
+
+| Prefix | Returns                                   | Example                                |
+| ------ | ----------------------------------------- | -------------------------------------- |
+| `d`    | Density (or probability for discrete)     | `dnorm(0)`, `dbinom(3, 10, 0.5)`        |
+| `p`    | Cumulative probability, $P(X \le x)$      | `pnorm(1.96)`, `pt(-3, df = 63)`        |
+| `q`    | Quantile (the inverse of `p`)             | `qnorm(0.975)`, `qt(0.975, df = 63)`    |
+| `r`    | Random draws                              | `rnorm(100)`, `rexp(100, rate = 1/50)` |
+
+- Common distribution names are `norm`, `t`, `binom`, `exp`, `unif`, and\
+  `chisq`.
+- For a right-tail area, use `lower.tail = FALSE`, as in\
+  `pnorm(2, lower.tail = FALSE)`.
+- A two-sided p-value is `2 * pnorm(-abs(z))` or `2 * pt(-abs(t), df)`.
+- Be able to tell which prefix to use: a probability from a cutoff is `p`, a\
+  cutoff from a probability is `q`.
+
+## Joins
+
+Joins combine two tables using a shared key:
+
+```{r}
+left_join(x, y, by = "key")
+inner_join(x, y, by = "key")
+semi_join(x, y, by = "key")
+anti_join(x, y, by = "key")
+```
+
+- `left_join()` keeps every row of `x`; `inner_join()` keeps only matches.
+- `semi_join()` and `anti_join()` filter `x` by whether it has a match in `y`\
+  and do not add columns.
+- Check the key and compare row counts before and after the join. A key that\
+  matches several rows can increase the number of rows.
+
+The "Joins" part of the tidyverse section below covers this again.
+
+# 2. Core tidyverse patterns
+
+## The basic pipeline
+
+The native pipe `|>` passes the result on its left into the next function.\
+Read a pipeline from top to bottom:
+
+```{r}
+result <- data |>
+  filter(condition) |>
+  mutate(new_variable = expression) |>
+  group_by(group_variable) |>
+  summarise(mean_value = mean(value, na.rm = TRUE), .groups = "drop")
+```
+
+Important verbs:
+
+| Function                      | Main job                                              |
+| ----------------------------- | ----------------------------------------------------- |
+| `filter()`                    | Keep rows that satisfy a condition                    |
+| `select()`                    | Keep or reorder columns                               |
+| `mutate()`                    | Create or modify columns                              |
+| `arrange()`                   | Sort rows                                             |
+| `group_by()`                  | Define groups for a later operation                   |
+| `summarise()` / `summarize()` | Reduce each group to summary rows                     |
+| `count()`                     | Count rows, often by one or more variables            |
+| `distinct()`                  | Keep unique combinations                              |
+| `drop_na()`                   | Remove rows with missing values in selected variables |
+| `if_else()`                   | Make a two-way conditional variable                   |
+| `case_when()`                 | Make a multi-condition variable                       |
+
+`group_by()` by itself does not calculate a mean, total, or count. It prepares\
+the data for a grouped operation such as `summarise()`, `mutate()`, or\
+`slice_max()`.
+
+## Comparisons in R
+
+- `=` usually supplies an argument value, such as `mu = 30`.
+- `==` tests whether two values are equal, such as `filter(retained == 1)`.
+- `&` means both conditions must be true.
+- `|` means at least one condition is true.
+- `!` negates a logical condition.
+
+## Joins
+
+```{r}
+left_join(x, y, by = "business_id")
+inner_join(x, y, by = "business_id")
+semi_join(x, y, by = "business_id")
+anti_join(x, y, by = "business_id")
+```
+
+- `left_join()` keeps every row in `x` and adds matching columns from `y`.
+- `inner_join()` keeps only rows with a match in both tables.
+- `semi_join()` keeps rows in `x` that have a match in `y`, but does not add\
+  columns from `y`.
+- `anti_join()` keeps rows in `x` that do not have a match in `y`.
+
+Always check the key and the expected relationship. If one row in `x` matches\
+multiple rows in `y`, a join can increase the number of rows.
+
+`unnest()` expands a list-column. If one row contains a list of words, unnesting\
+creates one row for each word. It is not the reverse of `group_by()` and it does\
+not automatically turn rows into columns.
+
+# 3. ggplot2, maps, and `sf`
+
+## Grammar of graphics
+
+The basic pattern is:
+
+```{r}
+ggplot(data, aes(x = x_variable, y = y_variable)) +
+  geom_point() +
+  labs(title = "A clear title", x = "X label", y = "Y label") +
+  theme_minimal()
+```
+
+- `data` supplies the observations.
+- `aes()` maps variables to visual properties.
+- `geom_...()` chooses what is drawn.
+- `labs()` explains the graph.
+- `scale_...()` controls axes, colors, transformations, and labels.
+- `theme_...()` changes the non-data appearance.
+
+Mapping and setting are different:
+
+```{r}
+# Map color to a variable: colors vary by speed and a legend is possible.
+ggplot(cars, aes(speed, dist, color = speed)) + geom_point()
+
+# Set one fixed color: every point is navy.
+ggplot(cars, aes(speed, dist)) + geom_point(color = "navy")
+```
+
+Common geometries:
+
+| Geometry                     | Use it for                                       |
+| ---------------------------- | ------------------------------------------------ |
+| `geom_point()`               | Individual observations or two numeric variables |
+| `geom_line()`                | Ordered observations such as time                |
+| `geom_smooth(method = "lm")` | A fitted trend line                              |
+| `geom_bar()`                 | Counts observations                              |
+| `geom_col()`                 | Heights already calculated in the data           |
+| `geom_histogram()`           | Distribution of a numeric variable               |
+| `geom_boxplot()`             | Center, spread, and possible outliers by group   |
+| `geom_jitter()`              | Individual points when categories overlap        |
+| `geom_sf()`                  | Spatial points, lines, and polygons              |
+
+Later layers are usually drawn on top of earlier layers. For a map, draw the\
+background polygons first and points or roads afterward.
+
+## `sf` objects and coordinate reference systems
+
+An `sf` object behaves like a data frame but contains a geometry column. The\
+geometry may be a point, line, polygon, or multipolygon.
+
+```{r}
+business_points <- businesses |>
+  filter(!is.na(longitude), !is.na(latitude)) |>
+  st_as_sf(
+    coords = c("longitude", "latitude"),
+    crs = 4326,
+    remove = FALSE
+  )
+```
+
+Remember:
+
+- longitude is the x-coordinate and comes first;
+- latitude is the y-coordinate and comes second;
+- EPSG:4326 is the common WGS84 longitude-latitude CRS;
+- `remove = FALSE` keeps the original coordinate columns; and
+
+## Spatial joins
+
+```{r}
+businesses_with_city <- business_points |>
+  st_join(cities, join = st_within, left = TRUE)
+```
+
+This asks which polygon contains each point. A left spatial join keeps all\
+points, with `NA` for unmatched polygon attributes. With `left = FALSE`, only\
+points that match a polygon remain.
+
+`st_join()` attaches the attributes of the city polygon that contains each\
+business point to that business. Here is each part of the call:
+
+- `business_points` is an `sf` object with one point per business.
+- `cities` is an `sf` object of polygons, one per city, with columns such as the\
+  city name.
+- `st_join(x, y)` is a join based on location. Instead of matching a shared\
+  column, it matches geometries that are related in space.
+- `join = st_within` is the matching rule: a business matches a city when the\
+  point lies completely inside that city's polygon.
+- `left = TRUE` makes it a left join. Every business is kept, and a business in\
+  no polygon gets `NA` in the city columns. This is also the default.
+
+The result, `businesses_with_city`, has the original business columns and\
+geometry plus the columns from `cities`. The number of rows equals the number of\
+businesses unless a point matches more than one polygon.
+
+### Both layers must use the same CRS
+
+A spatial join compares coordinates, so the two layers must be in the same\
+coordinate reference system. 
+
+### Choosing the spatial relationship
+
+The `join` argument sets the rule for a match. The default is\
+`st_intersects`. NOTE: you don't need these details for the exam.
+
+| Predicate               | A match means                                         |
+| ----------------------- | ----------------------------------------------------- |
+| `st_intersects`         | The geometries share any space, including a boundary  |
+| `st_within`             | `x` is completely inside `y`                          |
+| `st_contains`           | `x` completely contains `y`                           |
+| `st_touches`            | The geometries meet only at a boundary                |
+| `st_is_within_distance` | `x` is within a stated distance of `y`                |
+| `st_nearest_feature`    | `y` is the single closest feature to `x`              |
+
+A point that lies exactly on a polygon boundary intersects the polygon but is\
+not within it. The choice between `st_intersects` and `st_within` can change\
+which points are matched.
+
+# 4. OLS regression
+
+## Model structure
+
+```{r}
+price_model <- lm(
+  price ~ carat + cut + color,
+  data = train_data
+)
+```
+
+The response is on the left of `~`. Predictors are on the right. Categorical\
+predictors are represented using indicator variables relative to a reference\
+category.
+
+OLS regression can describe association and predict a numerical outcome. A\
+strong coefficient or high prediction accuracy does not by itself prove that a\
+predictor causes the response to change.
+
+## A defensible modeling workflow
+
+1. Define the target and predictors.
+2. Inspect dimensions, variable types, missing values, and unusual values.
+3. Create useful variables and document the definitions.
+4. Remove impossible values; investigate unusual but plausible outliers.
+5. Split into training and test data.
+6. Use training data to choose variables, transformations, and cleaning rules.
+7. Fit models gradually.
+8. **We didn't cover this** Check residuals, linearity, constant variance, independence, influence, and\
+   collinearity.
+9. Predict the held-out test data.
+10. **We didn't cover this** Report MAE or RMSE and explain the error in the response's units.
+
+# 5. Logistic regression and classification
+
+## Model and interpretation
+
+Use logistic regression for a binary target, usually coded 0 and 1:
+
+```{r}
+return_model <- glm(
+  retained ~ recency + frequency + monetary,
+  data = train_data,
+  family = binomial()
+)
+```
+
+The model estimates the probability of outcome 1.
+
+## Confusion-matrix metrics
+
+A confusion matrix compares the model's predicted class with the actual class.\
+The positive class is the outcome we are trying to find, such as `retained = 1`.
+
+| Term                | Name           | Actual | Predicted | Meaning                                     |
+| ------------------- | -------------- | ------ | --------- | ------------------------------------------- |
+| TP (true positive)  | Correct hit    | 1      | 1         | Predicted positive, and it is positive      |
+| TN (true negative)  | Correct reject | 0      | 0         | Predicted negative, and it is negative      |
+| FP (false positive) | False alarm    | 0      | 1         | Predicted positive, but it is negative      |
+| FN (false negative) | Missed case    | 1      | 0         | Predicted negative, but it is positive      |
+
+The same counts laid out as a 2 x 2 table:
+
+|                  | Actual positive (1) | Actual negative (0) |
+| ---------------- | :-----------------: | :-----------------: |
+| Predicted 1      |         TP          |         FP          |
+| Predicted 0      |         FN          |         TN          |
+
+The first letter says whether the prediction was correct (true or false). The\
+second says what the model predicted (positive or negative). The metrics below\
+are built from these four counts:
+
+| Metric      | Formula           | Meaning                                                 |
+| ----------- | ----------------- | ------------------------------------------------------- |
+| Accuracy    | `(TP + TN) / all` | Fraction classified correctly                           |
+| Sensitivity | `TP / (TP + FN)`  | Fraction of actual positives found                      |
+| Specificity | `TN / (TN + FP)`  | Fraction of actual negatives correctly rejected         |
+| Precision   | `TP / (TP + FP)`  | Fraction of predicted positives that are truly positive |
+
+Accuracy can be misleading when one class is much more common than the other.\
+Choose metrics based on the practical cost of false positives and false\
+negatives.
+
+## ROC, AUC, and gains
+
+- An ROC curve shows sensitivity against false-positive rate over many cutoffs.
+- AUC summarizes ranking/discrimination. AUC near 0.5 is approximately random;\
+  AUC near 1 is excellent discrimination.
+- AUC does not by itself prove that probabilities are calibrated.
+- A **gains chart** sorts observations by predicted probability and asks how many\
+  actual positives are captured when the organization investigates the top\
+  10%, 20%, 40%, and so on.
+
+# 6. PCA
+
+## What PCA does, in simple terms
+
+Suppose each customer is described by many numeric measurements, such as number\
+of purchases, total spending, and number of different products bought. Many of\
+these move together: customers who buy often usually also spend more and buy\
+more kinds of products.
+
+PCA looks for the main directions in which customers differ and builds a few\
+new summary variables, called principal components, from the original ones:
+
+- **PC1** is the single combination of the variables that captures as much of\
+  the differences between customers as possible. In the example, it might act\
+  like an overall "how much does this customer shop" score.
+- **PC2** captures as much of the remaining difference as possible, while being\
+  unrelated to PC1.
+- Each later component does the same with what is left.
+
+Each component is a weighted sum of the original variables. The weights are the\
+loadings, and they show which variables a component is made of. The components\
+are ordered, so the first few usually carry most of the information.
+
+## Why we need it
+
+- **Correlated variables repeat the same information.** If frequency, spending,\
+  and product count all measure "activity," using all three counts that idea\
+  three times. PCA combines them into one.
+- **Fewer variables are easier to work with.** Ten correlated variables may be\
+  summarized well by two or three components, which makes later models simpler\
+  and more stable.
+- **It helps us see the data.** Plotting PC1 against PC2 puts many variables\
+  onto one two-dimensional picture, so we can look for groups and unusual\
+  observations.
+
+## What PCA does not do
+
+- It does not use an outcome. It only summarizes the predictors, so the first\
+  component is not guaranteed to be the most useful one for prediction.
+
+## PCA in R
+
+`prcomp()` computes the components:
+
+```{r}
+pca_fit <- prcomp(
+  pca_variables,
+  center = TRUE,
+  scale. = TRUE
+)
+```
+
+- Centering subtracts each variable's mean.
+- Scaling divides by its standard deviation.
+- Standardization is important when variables use different units or have very
+  different spreads.
+- PC1 explains the greatest available variation, PC2 the greatest remaining\
+  variation subject to being orthogonal to PC1, and so on.
+
+Do not include IDs, names, or arbitrary labels as PCA variables. Use numeric\
+behavioral variables, and handle missing values deliberately.
+
+PCA is exploratory and descriptive. Inspect loadings and explained variance;\
+do not assume PC1 automatically means “good,” “valuable,” or “better.”
+
+# 7. K-means clustering and segmentation
+
+## K-means workflow
+
+```{r}
+cluster_scaled <- scale(cluster_variables)
+
+set.seed(167)
+model <- kmeans(
+  cluster_scaled,
+  centers = 3,
+  nstart = 25
+)
+```
+
+K-means repeatedly assigns observations to the closest centroid and moves each\
+centroid to the mean of its assigned observations. `nstart` tries multiple\
+starting configurations because a poor starting point can produce a poorer\
+solution.
+
+Cluster labels are arbitrary. Cluster 1 is not inherently better than Cluster\
+2\. Profile clusters using original variables:
+
+```{r}
+clustered |>
+  group_by(cluster) |>
+  summarise(
+    customers = n(),
+    mean_income = mean(MonthlyIncome),
+    mean_tenure = mean(YearsAtCompany),
+    attrition_rate = mean(Attrition == "Yes"),
+    .groups = "drop"
+  )
+```
+
+## Clustering is not segmentation
+
+- **Clustering:** mathematical grouping based on selected variables and a\
+  distance measure.
+- **Segmentation:** interpretation of groups for a purpose, including names,\
+  strategies, constraints, and actions.
+
+# 8. Hypothesis tests and A/B testing
+
+## The five-step logic
+
+1. State the claim and hypotheses.
+2. Choose the statistic, alternative direction, and alpha before examining the\
+   result.
+3. Gather the data and calculate the statistic and p-value.
+4. Reject or fail to reject the null hypothesis.
+5. Report the p-value, effect size, confidence interval when useful, and\
+   practical meaning.
+
+For a mean with unknown population standard deviation, use a t-test:
+
+```{r}
+t.test(delivery_times, mu = 30, alternative = "less")
+```
+
+For a one-sample or two-sample proportion, use `prop.test()`:
+
+```{r}
+prop.test(
+  x = 125,
+  n = 1000,
+  p = 0.10,
+  alternative = "greater",
+  correct = FALSE
+)
+```
+
+The CLT explains why sampling distributions of means can become approximately\
+normal as sample size increases, even when individual measurements are\
+skewed. It is not a guarantee for tiny samples, extreme outliers, dependence,\
+or poor sampling.
+
+## p-values and errors
+
+A p-value is the probability of observing a result at least as extreme as the\
+one obtained, assuming the null hypothesis is true. It is not:
+
+- the probability that the null is true;
+- the probability that the result happened “by chance”; or
+- the size or practical importance of the effect.
+
+Alpha is the preselected Type I error rate: the probability of rejecting a true\
+null under the testing procedure. A small p-value can provide strong evidence\
+against the null, but practical significance still requires examining effect\
+size and context.
+
+For a t-distribution:
+
+```{r}
+pt(-2, df = 30)                              # left tail
+pt(2, df = 30, lower.tail = FALSE)          # matching right tail
+2 * pt(abs(2), df = 30, lower.tail = FALSE)  # two-sided tail
+```
+
+Do not say “accept the null.” Say “fail to reject the null” when evidence is\
+insufficient.
+
+Random assignment makes A/B tests useful for causal inference because the\
+groups are comparable, on average, before treatment. A statistically\
+significant difference is not automatically a large or profitable difference.
+
+# 9. Causal analysis when randomization is unavailable
+
+## Counterfactuals and effects
+
+For person (i):
+
+- (Y_i(1)) is the outcome if treated;
+- (Y_i(0)) is the outcome if untreated; and
+- the individual effect is (Y_i(1) - Y_i(0)).
+
+We observe only one of the two outcomes for each person. The missing outcome is\
+the counterfactual.
+
+The average treatment effect is:
+
+```text
+ATE = average of Y(1) - Y(0) for everyone
+```
+
+The average treatment effect on the treated is:
+
+```text
+ATT = average of Y(1) - Y(0) among people who actually received treatment
+```
+
+ATE and ATT can differ when treatment effects vary across people. In the\
+course's simulated tutoring data, the treatment effect was set to 8 points for\
+every student, so both true averages are approximately 8. In real observational\
+data, the individual counterfactuals are not observed, so the true ATE or ATT\
+is not directly available.
+
+## Matching
+
+```{r}
+match_sim <- matchit(
+  tutoring ~ prior_score + gpa + study_hours + age + motivation,
+  data = students,
+  method = "nearest"
+)
+```
+
+Use pre-treatment variables that help explain treatment selection and the\
+outcome. Do not match on the outcome or a post-treatment mediator. Nearest\
+neighbor matching often uses a propensity score: the estimated probability of\
+receiving treatment given the matching variables.
+
+## Regression adjustment and difference-in-differences
+
+Regression adjustment controls for measured pre-treatment variables, but a\
+treatment coefficient is still not protected from hidden confounding.
+
+In difference-in-differences:
+
+```{r}
+did_model <- lm(sales ~ treated * after, data = did_data)
+coef(did_model)["treated:after"]
+```
+
+The interaction is the treated group's before-after change minus the comparison\
+group's before-after change. The key assumption is parallel trends: without\
+treatment, the two groups would have followed similar trends.
+
+# 10. Sentiment analysis
+
+## Tidy text workflow
+
+```{r}
+review_words <- reviews |>
+  unnest_tokens(word, text) |>
+  anti_join(stop_words, by = "word")
+
+bing_words <- get_sentiments("bing")
+
+review_bing_words <- review_words |>
+  inner_join(bing_words, by = "word")
+```
+
+- `unnest_tokens()` creates one token per row.
+- `anti_join(stop_words)` removes common words when appropriate.
+- `get_sentiments("bing")` returns a word-level positive/negative dictionary.
+- `inner_join()` keeps only tokens found in the dictionary.
+
+A simple sentiment score is:
+
+```text
+positive word count - negative word count
+```
+
+Because long reviews contain more words, compare reviews using a density such\
+as score divided by total words when that makes sense. 
+
+## Limits of word counts
+
+The Bing approach can score “good” as positive even in “not good.”\
+`sentimentr` considers nearby sentence structure and negation, but it still does\
+not fully understand sarcasm, context, or truthfulness. The NRC lexicon adds\
+emotion categories, but an emotion word is not proof of a person's complete\
+psychological state.
+
+To get a score that accounts for negation, use `sentiment_by()` from\
+`sentimentr`. It scores each review and returns `ave_sentiment`, the average\
+sentence-level sentiment after adjusting for negators and other nearby words:
+
+```{r}
+reviews_scored <- reviews |>
+  mutate(
+    sentimentr_score = sentiment_by(text)$ave_sentiment
+  )
+```
+
+- `sentiment_by(text)` takes the raw review text, not the tokenized words. It\
+  splits each review into sentences and scores them.
+- It returns one row per review, in the same order as the input, so the\
+  `ave_sentiment` column can be added directly with `mutate()`.
+- The output also includes `word_count` and `sd`, the spread of the sentence\
+  scores within the review.
+- A positive `ave_sentiment` is positive sentiment and a negative one is\
+  negative. The scores are not limited to -1 and 1.
+
+Compare the two scores on a negated sentence:
+
+```{r}
+tibble(text = c("The food was good.", "The food was not good.")) |>
+  mutate(sentimentr_score = sentiment_by(text)$ave_sentiment)
+```
+
+Bing counts one positive word ("good") in both sentences and gives the same\
+score. `sentimentr` gives the second sentence a negative score because it sees\
+"not" next to "good." Because the two methods use different scales, compare the\
+signs and rankings and not the exact values.
+
+Sentiment analysis is descriptive. It can summarize language and identify\
+reviews for human inspection, but it does not automatically establish causation\
+or make star ratings a perfect ground truth.
+
+# 11. Project 2 review: Yelp New Orleans
+
+# 12. Project 3 review: customer segmentation, retention, and allocation
+
+
